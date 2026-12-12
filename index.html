@@ -26,7 +26,7 @@
 
       <nav class="chat-nav" aria-label="Cuộc trò chuyện">
         <p class="nav-label">Phiên hỗ trợ</p>
-        <button class="chat-item active" data-chat="support" data-status="Active">
+        <button class="chat-item active" data-chat="support" data-conversation-id="CC2024568" data-status="Active">
           <span class="avatar avatar-blue">KH</span>
           <span class="chat-copy">
             <strong>Bộ phận hỗ trợ</strong>
@@ -34,7 +34,7 @@
           </span>
           <span class="status-dot status-active" title="Đang hoạt động"></span>
         </button>
-        <button class="chat-item" data-chat="technical" data-status="Waiting">
+        <button class="chat-item" data-chat="technical" data-conversation-id="CC2024571" data-status="Waiting">
           <span class="avatar avatar-violet">TV</span>
           <span class="chat-copy">
             <strong>Kỹ thuật viên</strong>
@@ -42,7 +42,7 @@
           </span>
           <span class="status-dot status-waiting" title="Đang chờ"></span>
         </button>
-        <button class="chat-item" data-chat="closed" data-status="Closed">
+        <button class="chat-item" data-chat="closed" data-conversation-id="CC2024528" data-status="Closed">
           <span class="avatar avatar-gray">LT</span>
           <span class="chat-copy">
             <strong>Lịch sử hỗ trợ</strong>
@@ -181,6 +181,7 @@
       </div>
     </aside>
   </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js" crossorigin="anonymous"></script>
   <script src="script.js"></script>
 </body>
 </html>

@@ -1,0 +1,72 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+    ports:
+      - "${WEB_PORT:-8090}:80"
+    depends_on:
+      - chat-api
+      - realtime-api
+    restart: unless-stopped
+
+  chat-api:
+    build:
+      context: .
+      dockerfile: src/CareConnect.Chat.Api/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__ChatDatabase: "Host=postgres;Port=5432;Database=careconnect;Username=${POSTGRES_USER:-careconnect};Password=${POSTGRES_PASSWORD:-careconnect_dev}"
+      RabbitMq__Host: rabbitmq
+      RabbitMq__UserName: ${RABBITMQ_USER:-careconnect}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-careconnect_dev}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  realtime-api:
+    build:
+      context: .
+      dockerfile: src/CareConnect.Realtime/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8080
+      RabbitMq__Host: rabbitmq
+      RabbitMq__UserName: ${RABBITMQ_USER:-careconnect}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-careconnect_dev}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: careconnect
+      POSTGRES_USER: ${POSTGRES_USER:-careconnect}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-careconnect_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-careconnect}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-careconnect_dev}
+    ports:
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

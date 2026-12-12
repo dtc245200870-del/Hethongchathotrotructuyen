@@ -16,20 +16,68 @@ const joinButton = document.getElementById("joinButton");
 const closeDetails = document.getElementById("closeDetails");
 
 let currentStatus = "Active";
+let currentConversationId = "CC2024568";
+let connection;
+const seenMessageIds = new Set();
+const knownConversations = new Map();
+let realtimeNotice;
 
 function scrollToBottom() {
   messages.scrollTop = messages.scrollHeight;
 }
 
-function nowLabel() {
+function nowLabel(date = new Date()) {
   return new Intl.DateTimeFormat("vi-VN", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false
-  }).format(new Date());
+  }).format(date);
 }
 
-function appendMessage(text, outgoing = true) {
+function showNotice(text) {
+  const notice = document.createElement("div");
+  notice.className = "date-divider";
+  notice.setAttribute("role", "status");
+  const label = document.createElement("span");
+  label.textContent = text;
+  notice.appendChild(label);
+  messages.insertBefore(notice, typing);
+  scrollToBottom();
+  return notice;
+}
+
+function showRealtimeNotice() {
+  if (!realtimeNotice?.isConnected) {
+    realtimeNotice = showNotice("Kết nối thời gian thực bị gián đoạn, đang thử kết nối lại.");
+  }
+}
+
+function clearRealtimeNotice() {
+  realtimeNotice?.remove();
+  realtimeNotice = undefined;
+}
+
+async function requestJson(url, options) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers
+    }
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail = body?.error || Object.values(body?.errors || {}).flat()[0];
+    throw new Error(detail || `Yêu cầu thất bại (${response.status}).`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function appendMessage(message) {
+  if (seenMessageIds.has(message.id)) return;
+  seenMessageIds.add(message.id);
+
+  const outgoing = message.sender === "customer";
   const row = document.createElement("div");
   row.className = `message-row ${outgoing ? "outgoing" : "incoming"}`;
 
@@ -42,37 +90,129 @@ function appendMessage(text, outgoing = true) {
 
   const content = document.createElement("div");
   content.className = "message-content";
-  content.innerHTML = `
-    <div class="bubble"></div>
-    <time>${nowLabel()} ${outgoing ? '<span class="read">✓✓</span>' : ""}</time>
-  `;
-  content.querySelector(".bubble").textContent = text;
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = message.text;
+  const time = document.createElement("time");
+  time.textContent = nowLabel(new Date(message.createdAt));
+  if (outgoing) {
+    const read = document.createElement("span");
+    read.className = "read";
+    read.textContent = "✓✓";
+    time.append(" ", read);
+  }
+  content.append(bubble, time);
   row.appendChild(content);
   typing.before(row);
   scrollToBottom();
 }
 
-function sendMessage(text) {
-  const cleanText = text.trim();
-  if (!cleanText) return;
+function clearMessages() {
+  messages.querySelectorAll(".message-row, .date-divider").forEach((item) => item.remove());
+  seenMessageIds.clear();
+  const divider = document.createElement("div");
+  divider.className = "date-divider";
+  const label = document.createElement("span");
+  label.textContent = "Hôm nay";
+  divider.appendChild(label);
+  messages.insertBefore(divider, typing);
+}
 
-  appendMessage(cleanText);
-  messageInput.value = "";
-  typing.classList.add("visible");
-  scrollToBottom();
+async function loadMessages(id) {
+  const items = await requestJson(`/api/conversations/${encodeURIComponent(id)}/messages`);
+  if (id !== currentConversationId) return;
+  clearMessages();
+  items.forEach(appendMessage);
+}
 
-  window.setTimeout(() => {
-    typing.classList.remove("visible");
-    let reply = "Cảm ơn bạn đã gửi thông tin. Nhân viên hỗ trợ sẽ phản hồi chi tiết ngay.";
-    if (/địa chỉ|giao hàng/i.test(cleanText)) {
-      reply = "Bạn có thể cập nhật địa chỉ trước khi đơn hàng được bàn giao cho đơn vị vận chuyển.";
-    } else if (/nhân viên/i.test(cleanText)) {
-      reply = "Mình đã chuyển yêu cầu của bạn đến nhân viên hỗ trợ. Bạn sẽ sớm được kết nối.";
-    } else if (/cảm ơn/i.test(cleanText)) {
-      reply = "Không có gì ạ. CareConnect luôn sẵn sàng hỗ trợ bạn!";
+function setConversationStatus(status) {
+  currentStatus = status;
+  const normalized = status.toLowerCase();
+  [conversationStatus, detailStatus].forEach((badge) => {
+    badge.textContent = status;
+    badge.className = `conversation-status ${normalized}`;
+  });
+  messageInput.disabled = status === "Closed";
+  messageInput.placeholder = status === "Closed" ? "Phiên hỗ trợ đã đóng" : "Nhập tin nhắn...";
+  closeConversation.disabled = status === "Closed";
+  joinConversation.disabled = status === "Closed" || status === "Active";
+  joinConversation.textContent = status === "Closed"
+    ? "Phiên đã đóng"
+    : status === "Active" ? "Đã tham gia phiên" : "Tham gia phiên";
+}
+
+function applyConversation(conversation) {
+  knownConversations.set(conversation.id, conversation);
+  const item = document.querySelector(`[data-conversation-id="${conversation.id}"]`);
+  if (item) {
+    item.dataset.status = conversation.status;
+    item.querySelector(".chat-copy small").textContent =
+      `#${conversation.id} · ${conversation.subject}`;
+    const dot = item.querySelector(".status-dot");
+    if (dot) {
+      dot.className = `status-dot status-${conversation.status.toLowerCase()}`;
+      dot.title = conversation.status;
     }
-    appendMessage(reply, false);
-  }, 900);
+  }
+  if (conversation.id === currentConversationId) {
+    setConversationStatus(conversation.status);
+    agentName.textContent = conversation.assignedAgent || "Chưa phân công";
+  }
+}
+
+async function joinCurrentConversation() {
+  if (typeof signalR !== "undefined" &&
+      connection?.state === signalR.HubConnectionState.Connected) {
+    await connection.invoke("JoinConversation", currentConversationId);
+  }
+}
+
+async function startRealtimeConnection() {
+  let retryDelay = 1000;
+  while (connection.state === signalR.HubConnectionState.Disconnected) {
+    try {
+      await connection.start();
+      await joinCurrentConversation();
+      clearRealtimeNotice();
+      return;
+    } catch (error) {
+      console.error("Realtime connection failed; retrying.", error);
+      showRealtimeNotice();
+      await new Promise((resolve) => window.setTimeout(resolve, retryDelay));
+      retryDelay = Math.min(retryDelay * 2, 15000);
+    }
+  }
+}
+
+async function selectConversation(id, status) {
+  if (connection?.state === signalR.HubConnectionState.Connected && currentConversationId !== id) {
+    await connection.invoke("LeaveConversation", currentConversationId);
+  }
+  currentConversationId = id;
+  conversationId.textContent = `#${id}`;
+  setConversationStatus(status);
+  agentName.textContent = knownConversations.get(id)?.assignedAgent || "Chưa phân công";
+  document.querySelectorAll(".chat-item").forEach((item) => {
+    item.classList.toggle("active", item.dataset.conversationId === id);
+  });
+  await joinCurrentConversation();
+  await loadMessages(id);
+}
+
+async function sendMessage(text) {
+  const cleanText = text.trim();
+  if (!cleanText || currentStatus === "Closed") return;
+
+  messageInput.value = "";
+  try {
+    const message = await requestJson(
+      `/api/conversations/${encodeURIComponent(currentConversationId)}/messages`,
+      { method: "POST", body: JSON.stringify({ text: cleanText }) }
+    );
+    appendMessage(message);
+  } catch (error) {
+    showNotice(error.message);
+  }
 }
 
 messageForm.addEventListener("submit", (event) => {
@@ -84,81 +224,122 @@ quickReplies.addEventListener("click", (event) => {
   if (event.target.matches("button")) sendMessage(event.target.textContent);
 });
 
-newChat.addEventListener("click", () => {
-  messages.querySelectorAll(".message-row").forEach((row) => row.remove());
-  const divider = messages.querySelector(".date-divider");
-  if (divider) divider.remove();
-  const date = document.createElement("div");
-  date.className = "date-divider";
-  date.innerHTML = "<span>Cuộc trò chuyện mới</span>";
-  messages.insertBefore(date, typing);
-  appendMessage("Chào bạn! Bạn cần CareConnect hỗ trợ điều gì?", false);
-  setConversationStatus("Waiting");
-  conversationId.textContent = "#CC" + Math.floor(2025000 + Math.random() * 900);
-  agentName.textContent = "Chưa phân công";
-});
-
-document.querySelectorAll(".chat-item").forEach((item) => {
-  item.addEventListener("click", () => {
-    document.querySelectorAll(".chat-item").forEach((chat) => chat.classList.remove("active"));
-    item.classList.add("active");
-    setConversationStatus(item.dataset.status || "Active");
-    const idText = item.querySelector(".chat-copy small")?.textContent || "";
-    conversationId.textContent = idText.split(" · ")[0] || "#CC2024568";
-    agentName.textContent = item.dataset.status === "Closed" ? "Nhân viên hỗ trợ" : "Chưa phân công";
-  });
-});
-
-function setConversationStatus(status) {
-  currentStatus = status;
-  const normalized = status.toLowerCase();
-  [conversationStatus, detailStatus].forEach((badge) => {
-    badge.textContent = status;
-    badge.className = `conversation-status ${normalized}`;
-  });
-  if (status === "Closed") {
-    messageInput.disabled = true;
-    messageInput.placeholder = "Phiên hỗ trợ đã đóng";
-    joinConversation.disabled = true;
-    joinConversation.textContent = "Phiên đã đóng";
-  } else {
-    messageInput.disabled = false;
-    messageInput.placeholder = "Nhập tin nhắn...";
-    joinConversation.disabled = false;
-    joinConversation.textContent = "Tham gia phiên";
+newChat.addEventListener("click", async () => {
+  try {
+    const conversation = await requestJson("/api/conversations", {
+      method: "POST",
+      body: JSON.stringify({ subject: "Hỗ trợ mới" })
+    });
+    const item = document.createElement("button");
+    item.className = "chat-item";
+    item.dataset.conversationId = conversation.id;
+    item.dataset.status = conversation.status;
+    item.innerHTML = `
+      <span class="avatar avatar-blue">KH</span>
+      <span class="chat-copy"><strong>Bộ phận hỗ trợ</strong><small></small></span>
+      <span class="status-dot status-waiting" title="Đang chờ"></span>
+    `;
+    document.querySelector(".chat-nav").appendChild(item);
+    applyConversation(conversation);
+    await selectConversation(conversation.id, conversation.status);
+  } catch (error) {
+    showNotice(error.message);
   }
-}
-
-joinConversation?.addEventListener("click", () => {
-  if (currentStatus === "Closed") return;
-  setConversationStatus("Active");
-  agentName.textContent = "Minh Anh - Nhân viên hỗ trợ";
-  appendMessage("Nhân viên hỗ trợ Minh Anh đã tham gia phiên.", false);
-  joinConversation.textContent = "Đã tham gia phiên";
-  joinConversation.disabled = true;
 });
 
-closeConversation?.addEventListener("click", () => {
-  setConversationStatus("Closed");
-  appendMessage("Phiên hỗ trợ đã được đóng. Cảm ơn bạn đã liên hệ CareConnect.", false);
+document.querySelector(".chat-nav").addEventListener("click", async (event) => {
+  const item = event.target.closest(".chat-item");
+  if (!item) return;
+  try {
+    await selectConversation(item.dataset.conversationId, item.dataset.status || "Active");
+  } catch (error) {
+    showNotice(error.message);
+  }
 });
 
-historyButton?.addEventListener("click", () => {
-  const history = document.createElement("div");
-  history.className = "date-divider";
-  history.innerHTML = "<span>Lịch sử hội thoại · đã lưu</span>";
-  messages.insertBefore(history, typing);
-  scrollToBottom();
+joinConversation.addEventListener("click", async () => {
+  try {
+    const conversation = await requestJson(
+      `/api/conversations/${encodeURIComponent(currentConversationId)}/status`,
+      { method: "PATCH", body: JSON.stringify({ status: "Active" }) }
+    );
+    applyConversation(conversation);
+    showNotice("Phiên hỗ trợ đã được tiếp nhận.");
+  } catch (error) {
+    showNotice(error.message);
+  }
 });
 
-joinButton?.addEventListener("click", () => {
+closeConversation.addEventListener("click", async () => {
+  try {
+    const conversation = await requestJson(
+      `/api/conversations/${encodeURIComponent(currentConversationId)}/status`,
+      { method: "PATCH", body: JSON.stringify({ status: "Closed" }) }
+    );
+    applyConversation(conversation);
+  } catch (error) {
+    showNotice(error.message);
+  }
+});
+
+historyButton.addEventListener("click", () => loadMessages(currentConversationId)
+  .catch((error) => showNotice(error.message)));
+
+joinButton.addEventListener("click", () => {
   if (window.innerWidth > 760) {
     detailsPanel.style.display = detailsPanel.style.display === "none" ? "block" : "none";
   }
 });
 
-closeDetails?.addEventListener("click", () => {
+closeDetails.addEventListener("click", () => {
   detailsPanel.style.display = "none";
 });
 
-scrollToBottom();
+async function initialize() {
+  try {
+    const conversations = await requestJson("/api/conversations");
+    conversations.forEach(applyConversation);
+    const initial = conversations.find((item) => item.id === currentConversationId)
+      || conversations[0];
+    if (!initial) throw new Error("Chưa có phiên hỗ trợ nào.");
+    currentConversationId = initial.id;
+    conversationId.textContent = `#${initial.id}`;
+    setConversationStatus(initial.status);
+    agentName.textContent = initial.assignedAgent || "Chưa phân công";
+    await loadMessages(initial.id);
+  } catch (error) {
+    showNotice(`Không thể tải dữ liệu chat: ${error.message}`);
+    return;
+  }
+
+  if (typeof signalR === "undefined") {
+    showNotice("Không tải được thư viện kết nối thời gian thực. Tin nhắn vẫn được lưu qua API.");
+    return;
+  }
+
+  connection = new signalR.HubConnectionBuilder()
+    .withUrl("/hubs/chat")
+    .withAutomaticReconnect()
+    .build();
+  connection.on("MessageReceived", (message) => {
+    if (message.conversationId === currentConversationId) appendMessage(message);
+  });
+  connection.on("ConversationUpdated", applyConversation);
+  connection.onreconnecting((error) => {
+    console.error("Realtime connection interrupted.", error);
+    showRealtimeNotice();
+  });
+  connection.onreconnected(async () => {
+    clearRealtimeNotice();
+    try {
+      await joinCurrentConversation();
+      await loadMessages(currentConversationId);
+    } catch (error) {
+      showNotice(`Không thể khôi phục kết nối chat: ${error.message}`);
+    }
+  });
+  connection.onclose(() => startRealtimeConnection());
+  await startRealtimeConnection();
+}
+
+initialize();
