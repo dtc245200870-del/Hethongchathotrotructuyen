@@ -167,13 +167,39 @@ app.MapPost("/api/conversations/{id}/messages", async (
     insertMessage.Parameters.AddWithValue("created_at", message.CreatedAt);
     await insertMessage.ExecuteNonQueryAsync(cancellationToken);
 
+    var reply = new MessageResponse(
+        Guid.NewGuid(),
+        id,
+        "agent",
+        SupportResponder.CreateReply(text),
+        message.CreatedAt.AddTicks(1));
+    await using var insertReply = new NpgsqlCommand(
+        """
+        INSERT INTO messages (id, conversation_id, sender, text, created_at)
+        VALUES (@message_id, @conversation_id, @sender, @text, @created_at)
+        """,
+        connection,
+        transaction);
+    insertReply.Parameters.AddWithValue("message_id", reply.Id);
+    insertReply.Parameters.AddWithValue("conversation_id", reply.ConversationId);
+    insertReply.Parameters.AddWithValue("sender", reply.Sender);
+    insertReply.Parameters.AddWithValue("text", reply.Text);
+    insertReply.Parameters.AddWithValue("created_at", reply.CreatedAt);
+    await insertReply.ExecuteNonQueryAsync(cancellationToken);
+
     await OutboxWriter.AddAsync(connection, transaction, new ChatEvent(
         "MessageReceived",
         id,
         message), cancellationToken);
+    await OutboxWriter.AddAsync(connection, transaction, new ChatEvent(
+        "MessageReceived",
+        id,
+        reply), cancellationToken);
     await transaction.CommitAsync(cancellationToken);
 
-    return Results.Created($"/api/conversations/{id}/messages/{message.Id}", message);
+    return Results.Created(
+        $"/api/conversations/{id}/messages/{message.Id}",
+        new SendMessageResponse(message, reply));
 });
 
 app.MapPatch("/api/conversations/{id}/status", async (

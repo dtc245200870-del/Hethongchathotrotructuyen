@@ -205,11 +205,12 @@ async function sendMessage(text) {
 
   messageInput.value = "";
   try {
-    const message = await requestJson(
+    const result = await requestJson(
       `/api/conversations/${encodeURIComponent(currentConversationId)}/messages`,
       { method: "POST", body: JSON.stringify({ text: cleanText }) }
     );
-    appendMessage(message);
+    appendMessage(result.message);
+    appendMessage(result.reply);
   } catch (error) {
     showNotice(error.message);
   }

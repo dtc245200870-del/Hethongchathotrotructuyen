@@ -21,6 +21,8 @@ public sealed record MessageResponse(
     string Text,
     DateTimeOffset CreatedAt);
 
+public sealed record SendMessageResponse(MessageResponse Message, MessageResponse Reply);
+
 public sealed record ChatEvent(string Target, string ConversationId, object Data);
 
 public sealed record RabbitSettings(string Host, string UserName, string Password);

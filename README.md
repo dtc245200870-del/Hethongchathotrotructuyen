@@ -13,6 +13,7 @@ Chat API ──> PostgreSQL outbox ──> RabbitMQ ──┘
 ```
 
 - **Chat API** lưu phiên và tin nhắn trong PostgreSQL; REST dùng để đọc dữ liệu, gửi tin nhắn và đổi trạng thái.
+- Khi khách gửi câu hỏi, Chat API trả lời ngay theo các chủ đề thường gặp như đơn hàng, giao hàng, đổi địa chỉ và lỗi kỹ thuật; câu hỏi và câu trả lời đều được lưu trong lịch sử hội thoại.
 - **Outbox** được ghi cùng transaction với tin nhắn. Background service gửi các sự kiện chưa phát lên RabbitMQ và thử lại khi broker tạm thời không khả dụng.
 - **Realtime API** nhận sự kiện từ hàng đợi bền vững rồi gửi tới nhóm SignalR theo mã phiên. Khi service khởi động lại, sự kiện chưa xác nhận vẫn nằm trong hàng đợi.
 - **Web** phục vụ giao diện hiện có và proxy REST/WebSocket qua Docker network bằng service name.
