@@ -7,7 +7,34 @@ public static class SupportResponder
 {
     public static string CreateReply(string message)
     {
+        return CreateReply(message, null);
+    }
+
+    public static string CreateReply(string message, string? subject)
+    {
         var normalized = RemoveDiacritics(message).ToLowerInvariant();
+        var isTechnical = subject?.Contains("Kỹ thuật", StringComparison.OrdinalIgnoreCase) == true
+            || ContainsAny(normalized, "loi", "khong hoat dong", "khong dang nhap", "su co", "ky thuat");
+
+        if (isTechnical)
+        {
+            if (ContainsAny(normalized, "xin chao", "chao ban", "hello", "hi"))
+            {
+                return "Xin chào bạn! Mình là kỹ thuật viên CareConnect. Bạn mô tả lỗi hoặc thao tác đang gặp vấn đề để mình hỗ trợ cụ thể nhé.";
+            }
+
+            if (ContainsAny(normalized, "cam on", "cảm ơn"))
+            {
+                return "Rất vui được hỗ trợ bạn! Nếu lỗi còn xảy ra, hãy gửi thêm ảnh màn hình hoặc nội dung thông báo lỗi nhé.";
+            }
+
+            if (ContainsAny(normalized, "tai lai", "refresh", "cache", "bo nho dem"))
+            {
+                return "Bạn thử tải lại trang bằng Ctrl+F5, đăng xuất rồi đăng nhập lại. Sau đó gửi cho mình kết quả hoặc nội dung lỗi hiển thị.";
+            }
+
+            return "Mình đã tiếp nhận vấn đề kỹ thuật. Bạn vui lòng gửi thiết bị/trình duyệt đang dùng, thao tác gặp lỗi và nội dung thông báo lỗi để mình kiểm tra.";
+        }
 
         if (ContainsAny(normalized, "xin chao", "chao ban", "hello", "hi"))
         {

@@ -132,15 +132,19 @@ app.MapPost("/api/conversations/{id}/messages", async (
     await using var connection = await db.OpenConnectionAsync(cancellationToken);
     await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
     await using var statusCommand = new NpgsqlCommand(
-        "SELECT status FROM conversations WHERE id = @id FOR UPDATE",
+        "SELECT status, subject FROM conversations WHERE id = @id FOR UPDATE",
         connection,
         transaction);
     statusCommand.Parameters.AddWithValue("id", id);
-    var status = await statusCommand.ExecuteScalarAsync(cancellationToken) as string;
-    if (status is null)
+    await using var statusReader = await statusCommand.ExecuteReaderAsync(cancellationToken);
+    if (!await statusReader.ReadAsync(cancellationToken))
     {
         return Results.NotFound(new { error = "Không tìm thấy phiên hỗ trợ." });
     }
+
+    var status = statusReader.GetString(0);
+    var subject = statusReader.GetString(1);
+    await statusReader.CloseAsync();
 
     if (status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
     {
@@ -171,7 +175,7 @@ app.MapPost("/api/conversations/{id}/messages", async (
         Guid.NewGuid(),
         id,
         "agent",
-        SupportResponder.CreateReply(text),
+        SupportResponder.CreateReply(text, subject),
         message.CreatedAt.AddTicks(1));
     await using var insertReply = new NpgsqlCommand(
         """
@@ -221,7 +225,12 @@ app.MapPatch("/api/conversations/{id}/status", async (
     await using var command = new NpgsqlCommand(
         """
         UPDATE conversations
-        SET status = @status
+        SET status = @status,
+            assigned_agent = CASE
+                WHEN @status = 'Active' AND assigned_agent IS NULL
+                    THEN CASE WHEN subject = 'Kỹ thuật' THEN 'Kỹ thuật viên' ELSE 'Nhân viên hỗ trợ' END
+                ELSE assigned_agent
+            END
         WHERE id = @id
         RETURNING id, customer_name, subject, status, assigned_agent, created_at
         """,

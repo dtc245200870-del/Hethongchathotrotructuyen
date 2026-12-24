@@ -52,6 +52,19 @@ public static class DatabaseInitializer
             connection);
         await seedConversation.ExecuteNonQueryAsync(cancellationToken);
 
+        await using var assignSeedAgents = new NpgsqlCommand(
+            """
+            UPDATE conversations
+            SET assigned_agent = CASE
+                WHEN id = 'CC2024568' THEN 'Nhân viên hỗ trợ'
+                WHEN id = 'CC2024528' THEN 'Nhân viên hỗ trợ'
+                ELSE assigned_agent
+            END
+            WHERE id IN ('CC2024568', 'CC2024528')
+            """,
+            connection);
+        await assignSeedAgents.ExecuteNonQueryAsync(cancellationToken);
+
         await using var seedMessages = new NpgsqlCommand(
             """
             INSERT INTO messages (id, conversation_id, sender, text, created_at)
@@ -67,5 +80,19 @@ public static class DatabaseInitializer
             """,
             connection);
         await seedMessages.ExecuteNonQueryAsync(cancellationToken);
+
+        await using var seedTechnicalMessages = new NpgsqlCommand(
+            """
+            INSERT INTO messages (id, conversation_id, sender, text, created_at)
+            SELECT seed.id, 'CC2024571', seed.sender, seed.text, seed.created_at
+            FROM (VALUES
+                ('10000000-0000-0000-0000-000000000011'::uuid, 'agent', 'Xin chào An! Mình là kỹ thuật viên CareConnect. Bạn đang gặp lỗi gì?', now() - interval '25 minutes'),
+                ('10000000-0000-0000-0000-000000000012'::uuid, 'customer', 'Tôi không thể đăng nhập vào tài khoản.', now() - interval '24 minutes'),
+                ('10000000-0000-0000-0000-000000000013'::uuid, 'agent', 'Bạn thử tải lại trang và kiểm tra kết nối mạng. Sau đó cho mình biết trình duyệt và thông báo lỗi hiển thị.', now() - interval '23 minutes')
+            ) AS seed(id, sender, text, created_at)
+            ON CONFLICT (id) DO NOTHING
+            """,
+            connection);
+        await seedTechnicalMessages.ExecuteNonQueryAsync(cancellationToken);
     }
 }

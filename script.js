@@ -157,7 +157,20 @@ function applyConversation(conversation) {
   if (conversation.id === currentConversationId) {
     setConversationStatus(conversation.status);
     agentName.textContent = conversation.assignedAgent || "Chưa phân công";
+    updateConversationHeader(conversation);
   }
+}
+
+function updateConversationHeader(conversation) {
+  const heading = document.querySelector(".chat-header h1");
+  const statusText = document.querySelector(".chat-header .agent-info p");
+  const avatar = document.querySelector(".agent-avatar span");
+  const isTechnical = conversation.subject === "Kỹ thuật";
+  heading.textContent = isTechnical ? "Kỹ thuật viên" : "Bộ phận hỗ trợ";
+  avatar.textContent = isTechnical ? "TV" : "CS";
+  statusText.innerHTML = conversation.status === "Closed"
+    ? "<span></span> Phiên đã đóng"
+    : "<span></span> Đang trực tuyến";
 }
 
 async function joinCurrentConversation() {
@@ -191,7 +204,9 @@ async function selectConversation(id, status) {
   currentConversationId = id;
   conversationId.textContent = `#${id}`;
   setConversationStatus(status);
-  agentName.textContent = knownConversations.get(id)?.assignedAgent || "Chưa phân công";
+  const selected = knownConversations.get(id);
+  agentName.textContent = selected?.assignedAgent || "Chưa phân công";
+  if (selected) updateConversationHeader(selected);
   document.querySelectorAll(".chat-item").forEach((item) => {
     item.classList.toggle("active", item.dataset.conversationId === id);
   });
@@ -307,6 +322,7 @@ async function initialize() {
     conversationId.textContent = `#${initial.id}`;
     setConversationStatus(initial.status);
     agentName.textContent = initial.assignedAgent || "Chưa phân công";
+    updateConversationHeader(initial);
     await loadMessages(initial.id);
   } catch (error) {
     showNotice(`Không thể tải dữ liệu chat: ${error.message}`);
